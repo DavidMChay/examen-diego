@@ -51,7 +51,7 @@ const App = () => {
       <EntryForm onSubmitSuccess={() => observer.notify("updateAttendance")} />
       <div style={styles.grid}>
         <AttendanceList data={attendance} />
-        <EventFeed events={events} />
+
       </div>
     </div>
   );

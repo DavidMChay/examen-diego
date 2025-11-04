@@ -39,6 +39,14 @@ const EVENT_TYPES = {
 
 // --- FUNCIONES ---
 async function registerEntry(employeeId, name) {
+  // Validaciones servidor-side (no confiar en el front)
+  if (!employeeId || String(employeeId).trim() === "") {
+    throw new Error("employeeId es obligatorio");
+  }
+  if (!name || String(name).trim() === "") {
+    throw new Error("name es obligatorio");
+  }
+
   const today = new Date().toISOString().split("T")[0];
   const now = new Date();
   const time = now.toTimeString().split(" ")[0];
@@ -57,15 +65,19 @@ async function registerEntry(employeeId, name) {
     [id, employeeId, name, today, time, status]
   );
 
-  io.emit(EVENT_TYPES.ENTRY, { employeeId, name, time, status });
+  const record = { id, employeeId, name, date: today, entryTime: time, status };
+  io.emit(EVENT_TYPES.ENTRY, record);
   if (status === "Retraso") {
-    io.emit(EVENT_TYPES.ALERT, { employeeId, name, time, status });
+    io.emit(EVENT_TYPES.ALERT, { type: "Retraso", ...record, message: "Empleado llegó tarde" });
   }
-
-  return { id, employeeId, name, date: today, entryTime: time, status };
+  return record;
 }
 
 async function registerExit(employeeId) {
+  if (!employeeId || String(employeeId).trim() === "") {
+    throw new Error("employeeId es obligatorio");
+  }
+
   const today = new Date().toISOString().split("T")[0];
   const now = new Date();
   const time = now.toTimeString().split(" ")[0];
@@ -74,16 +86,40 @@ async function registerExit(employeeId) {
     "SELECT * FROM attendance WHERE employeeId = ? AND date = ?",
     [employeeId, today]
   );
-  if (!record) throw new Error("No existe registro de entrada");
+  if (!record) throw new Error("No existe registro de entrada para este empleado hoy");
+  if (record.exitTime) throw new Error("La salida ya fue registrada");
 
   await db.run(
     "UPDATE attendance SET exitTime = ?, status = ? WHERE id = ?",
     [time, "Completado", record.id]
   );
 
-  io.emit(EVENT_TYPES.EXIT, { employeeId, time });
-  return { employeeId, exitTime: time };
+  const updated = { ...record, exitTime: time, status: "Completado" };
+  io.emit(EVENT_TYPES.EXIT, updated);
+  return updated;
 }
+
+// --- ENDPOINTS REST (reemplaza app.post('/entry') y '/exit') ---
+app.post("/entry", async (req, res) => {
+  const { employeeId, name } = req.body || {};
+  try {
+    const record = await registerEntry(employeeId, name);
+    res.json(record);
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.post("/exit", async (req, res) => {
+  const { employeeId } = req.body || {};
+  try {
+    const record = await registerExit(employeeId);
+    res.json(record);
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
 
 // --- ENDPOINTS REST ---
 app.get("/attendance", async (req, res) => {
